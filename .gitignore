@@ -1,0 +1,20 @@
+# Ticket files are local planning state, not part of the project.
+.tickets/
+
+# Python bytecode and tool caches.
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# uv-managed virtual environment.
+.venv/
+
+# Editor and operating system noise.
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Compiled MicroPython modules from mpy-cross checks.
+*.mpy

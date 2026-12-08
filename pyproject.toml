@@ -1,0 +1,26 @@
+[project]
+name = "badger-roguelike"
+version = "0.1.0"
+description = "A small roguelike for the Pimoroni Badger 2040 W, written in MicroPython."
+requires-python = ">=3.14"
+# The code that runs on the board imports nothing beyond the standard library,
+# so these dependencies are for the desktop tools and tests only.
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+]
+
+[tool.uv]
+# Nothing here is an installable package: the board files are copied onto the
+# board as plain modules and the tools are run from the repository root, so
+# uv only has to manage the desktop environment.
+package = false
+
+[tool.pytest.ini_options]
+# The board files live in src/ without a package so they can be imported on
+# the board by their bare names; the tests import them the same way,
+# and the scripted player in tools/ the same way as the tools do.
+pythonpath = ["src", "tools"]
+testpaths = ["tests"]
