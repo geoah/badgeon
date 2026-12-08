@@ -756,7 +756,14 @@ class UC8151:
     # into the framebuffer "buffer". The buffer should be width*height
     # pixels (depending on the display size) bytes. Each byte has
     # a value in the range 0-255, from black to white.
-    def update_greyscale(self,buffer,greyscale):
+    #
+    # Badgeon change to the upstream driver: the second one-bit image,
+    # of width*height//8 bytes, is built in scratch when it is given.
+    # The driver would make that buffer on every call, and on the badge
+    # the heap is too fragmented after a long game to find a block of
+    # that size, so the front end passes one it made when the board
+    # started. Whatever scratch holds is overwritten.
+    def update_greyscale(self,buffer,greyscale,scratch=None):
         greyscales = [32,16,8,4] # Must be power of 2.
         frames_to_black = 32 # Frames needed to go from white to black, using
                              # a too large number may damage the display, but
@@ -787,7 +794,7 @@ class UC8151:
         # only of pixels of that level of grey, and create an ad-hoc LUT
         # that polarizes pixels towards black for an amount of time (frames)
         # proportional to the grey level.
-        fb2 = bytearray(self.width*self.height//8)
+        fb2 = scratch if scratch != None else bytearray(self.width*self.height//8)
         for g in range(0,greyscale,3):
             # Resort to a faster method in Viper to set the pixels for the
             # current greyscale level.

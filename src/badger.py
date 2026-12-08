@@ -46,16 +46,15 @@ DISPLAY_WIDTH = 128
 DISPLAY_HEIGHT = 296
 
 # How the landscape frame is turned into the portrait buffer of the
-# display driver, as (flip left to right, flip top to bottom). This is
-# worked out and not seen: the driver is told to scan the panel as the
-# Pimoroni library scans it, whose landscape images stand upright with
-# the A, B and C buttons below the screen, and the frames are turned
-# for that. It has not been checked on a badge. If the picture comes out
-# wrong there, change this and nothing else: upside down is
-# (True, True), mirrored left to right is (True, False) and top to
-# bottom is (False, True). Only the picture is affected: the buttons
+# display driver, as (flip left to right, flip top to bottom). The
+# first value, (False, False), followed from the driver scanning the
+# panel as the Pimoroni library does, but on the badge it showed the
+# picture mirrored left to right, so the left to right flip is on. If
+# the picture comes out wrong, change this and nothing else: upside
+# down is (True, True), mirrored left to right is (True, False) and top
+# to bottom is (False, True). Only the picture is affected: the buttons
 # stay where they are on the badge.
-FLIPS = (False, False)
+FLIPS = (True, False)
 
 # The action of each button, as (pin number, action), in the order they
 # are read. A, B and C lie in a row below the screen, A on the left and
@@ -196,6 +195,14 @@ class Display:
         self.landscape = framebuf.FrameBuffer(
             self.frame, render.WIDTH, render.HEIGHT, framebuf.MONO_HLSB
         )
+        # The panel is cleared once here, while the portrait buffer still
+        # holds zeros, which the display shows as white. This is the
+        # driver's first refresh, a full one, and it ends only once the
+        # panel has been refreshed. It shows that this code has started:
+        # a panel left showing its old picture means the board stopped
+        # before this point, and one that stays white afterwards a
+        # failure after it.
+        self.driver.update(fb=self.bits)
 
     def show_frame(self, state):
         """Draw the state of the game and refresh the display with it.
@@ -213,6 +220,10 @@ class Display:
         The display driver builds the greys out of several refreshes, so
         this takes a few seconds.
         """
+        # The driver needs a second one-bit image of the display's size
+        # to build the greys. It is given the dungeon frame, which is
+        # that size and idle here: a splash screen draws nothing into
+        # it, and the next dungeon frame overwrites all of it.
         # render.splash only darkens the pixels of the letters, so the
         # frame has to be made white first: it holds whatever the dungeon
         # frames left in the buffer.
@@ -233,7 +244,7 @@ class Display:
             for y in range(render.HEIGHT):
                 file.readinto(self.row)
                 rotate_row(self.row, self.text, self.portrait, y, FLIPS[0], FLIPS[1])
-        self.driver.update_greyscale(self.portrait, GREYS)
+        self.driver.update_greyscale(self.portrait, GREYS, self.frame)
 
 
 class Buttons:

@@ -101,8 +101,8 @@ and `victory.gs8`, and `main.py`, which the board runs at boot. Copying all
 of the `.py` and `.gs8` files in `src/` puts them there (not `cp -r`, which would also copy the desktop's `__pycache__`):
 
     uvx mpremote connect /dev/ttyACM<N> cp src/*.py src/*.gs8 :
-    uvx mpremote connect /dev/ttyACM<N> rm :save.json       # drop the run in progress
-    uvx mpremote connect /dev/ttyACM<N> rm :best.txt        # drop the best depth
+    uvx mpremote connect /dev/ttyACM<N> rm :save.json       # drop the run in progress; the best depth stays
+    uvx mpremote connect /dev/ttyACM<N> rm :best.txt        # drop the best depth, which is a file of its own
     uvx mpremote connect /dev/ttyACM<N> run src/main.py     # run a file without copying it
 
 Copying `main.py` does not run it. To start it, either press the badge's

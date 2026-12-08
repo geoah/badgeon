@@ -255,11 +255,17 @@ def test_the_boss_guards_the_amulet():
     played.boss = game.DRAGON
     played.monsters = [[game.DRAGON, 16, player_x + 5, player_y]]
     played.level.cells[(player_y + 1) * played.level.width + player_x] = level.FLOOR
+    # The corridor's wall below the Amulet has never been seen.
+    below_amulet = (player_y + 2) * played.level.width + player_x
+    assert played.revealed[below_amulet] == 0
     played.step(DOWN)
     assert played.status == game.PLAYING
     # The player may stand on the Amulet, and the turn passes, as the
     # boss may be in a dead end that only the Amulet's cell leads to.
     assert played.player == [player_x, player_y + 1]
+    # The step is shown like any other: the cells next to the Amulet are
+    # seen, though the Amulet is not taken.
+    assert played.revealed[below_amulet] == 1
     assert played.message == "Spicy guards"
     assert len(game.wrap(played.message, 7, 6)) <= 2
 
@@ -310,3 +316,28 @@ def test_the_boss_gets_a_cell_even_when_the_level_is_crowded():
         amulet_x, amulet_y = played.level.exit_position
         assert max(abs(boss[0][2] - amulet_x), abs(boss[0][3] - amulet_y)) == 1
     game.BASE_MONSTERS = base_monsters
+
+
+def test_entering_a_room_reveals_it_with_its_walls():
+    for seed in range(5):
+        played = Game(seed)
+        # Walk until the player stands in a room other than the one they
+        # started in, which is revealed before the first turn.
+        start_room = played.level.room_index[
+            played.player[1] * played.level.width + played.player[0]
+        ]
+        room_number = start_room
+        for turn in range(300):
+            if played.status != game.PLAYING:
+                break
+            played.step(bot.choose_action(played))
+            room_number = played.level.room_index[
+                played.player[1] * played.level.width + played.player[0]
+            ]
+            if room_number != level.NO_ROOM and room_number != start_room:
+                break
+        assert room_number != level.NO_ROOM and room_number != start_room
+        room_x, room_y, room_width, room_height = played.level.rooms[room_number]
+        for y in range(room_y - 1, room_y + room_height + 1):
+            for x in range(room_x - 1, room_x + room_width + 1):
+                assert played.revealed[y * played.level.width + x], (x, y)

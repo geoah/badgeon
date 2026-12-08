@@ -59,8 +59,8 @@ CHECK_HEAP_SIZE = "400k"
 
 # The least number of bytes that has to stay free in the heap of the
 # board's size while the front end runs. A run needs room to be loaded
-# and saved, and the greys of a splash screen a second frame of 4736
-# bytes, on top of what is made when the board starts.
+# and saved, on top of the buffers made when the board starts, which
+# include the scratch frame the greys of a splash screen are built in.
 LEAST_FREE_HEAP = 8192
 
 # The flips the board turns its pictures with. src/badger.py imports

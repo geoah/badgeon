@@ -561,21 +561,26 @@ class Game:
         return "floor"
 
     def _reveal(self):
-        """Reveal the cells next to the player and the room they stand in."""
+        """Reveal the cells next to the player, and the room they stand in with its walls."""
         player_x, player_y = self.player
         width = self.level.width
         for y in range(max(0, player_y - 1), player_y + 2):
             for x in range(max(0, player_x - 1), player_x + 2):
-                # Cells behind a closed corner stay unseen, as in is_visible.
+                # In a corridor, cells behind a closed corner stay
+                # unseen, as in is_visible.
                 if (x - player_x) * (y - player_y) == 0 or self.is_visible(x, y):
                     self.revealed[y * width + x] = 1
         room_number = self._room_of(player_x, player_y)
         if room_number == NO_ROOM:
             return
+        # The ring of rock around the floor is revealed with the room, so
+        # that a front end draws the room with its outline. Rooms are
+        # placed with a cell of rock to spare on every side, so the
+        # larger rectangle always lies within the level.
         room_x, room_y, room_width, room_height = self.level.rooms[room_number]
-        for y in range(room_y, room_y + room_height):
+        for y in range(room_y - 1, room_y + room_height + 1):
             row = y * width
-            for x in range(room_x, room_x + room_width):
+            for x in range(room_x - 1, room_x + room_width + 1):
                 self.revealed[row + x] = 1
 
     def sidebar(self):
