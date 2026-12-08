@@ -524,10 +524,17 @@ class Game:
             # A cell next to the player's corner is only seen through an
             # open side: with rock on both sides between them, the corner
             # is a closed corner and hides the cell behind it, as it does
-            # not let the player walk that way.
+            # not let the player walk that way. The rule hides what could
+            # stand behind the corner, not the rock of the corner itself:
+            # a wall there is seen, or a corridor's bend would show grey
+            # walls right next to the player. A hidden cell can still be
+            # visible as part of the player's room, below.
             if (x - player_x) * (y - player_y) == 0:
                 return True
-            return self._walkable(x, player_y) or self._walkable(player_x, y)
+            if not self._walkable(x, y):
+                return True
+            if self._walkable(x, player_y) or self._walkable(player_x, y):
+                return True
         bounds = self._room_with_walls()
         if bounds is None:
             return False

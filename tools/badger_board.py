@@ -38,6 +38,9 @@ BUSY_PIN = 26
 # The seed the front end is given for a new run, so that the run that
 # starts is known and can be played again here.
 SEED = 20241208
+# How long the refresh of a dungeon frame takes, as long as one at the
+# speed of the front end drives the panel, see SPEED in src/badger.py.
+REFRESH_MS = 320
 
 
 class PowerCut(Exception):
@@ -79,6 +82,10 @@ class Clock:
         return later - earlier
 
     def sleep_ms(self, milliseconds):
+        self.pass_time(milliseconds)
+
+    def pass_time(self, milliseconds):
+        """Let milliseconds pass, as the front end sleeping or the display refreshing does."""
         global on_battery
         self.now += milliseconds
         if self.look_at_save is not None and self.now >= self.look_at_save:
@@ -233,11 +240,16 @@ DRIVER_UPDATE_GREYSCALE = uc8151.UC8151.update_greyscale
 
 
 def display_update(self, blocking=True, fb=None):
-    """Note a dungeon frame: it has to be one bit per pixel of the display."""
+    """Note a dungeon frame: it has to be one bit per pixel of the display, and it takes the time the panel needs for a refresh."""
     if fb is not None:
         if len(fb) != 128 * 296 // 8:
             raise SystemExit("the dungeon frame given to the driver is %d bytes" % len(fb))
         log.append("frame %d" % clock.now)
+        # No button is read during the refresh of the display, and the
+        # front end asks whether the last button is still held only once
+        # it has ended, so the time it takes is what gives a held button
+        # its walking speed.
+        clock.pass_time(REFRESH_MS)
     return DRIVER_UPDATE(self, blocking, fb)
 
 
@@ -275,7 +287,7 @@ def print_bytes(name, data):
 
 def check_frames():
     """Show every splash screen and turn dungeon frames, in every flip, and print them."""
-    display = badger.Display()
+    display = badger.Display(bytearray(128 * 296))
     saved_flips = badger.FLIPS
     for flip_x, flip_y in ((False, False), (True, False), (False, True), (True, True)):
         badger.FLIPS = (flip_x, flip_y)
@@ -323,7 +335,7 @@ def start_board(on_usb_power):
     gc.collect()
     free_before = gc.mem_free()
     try:
-        badger.main()
+        badger.main(bytearray(128 * 296))
     except PowerCut:
         pass
     gc.collect()
@@ -368,8 +380,8 @@ def saved_run():
 # What each button is expected to do in the game, by its name.
 BADGER_ACTIONS = {
     "A": game.LEFT,
-    "B": game.ACTION,
-    "C": game.RIGHT,
+    "B": game.RIGHT,
+    "C": game.ACTION,
     "UP": game.UP,
     "DOWN": game.DOWN,
 }
@@ -380,14 +392,20 @@ BADGER_ACTIONS = {
 # the run, the next goes on from the death screen and the one after it
 # starts a new run from the title screen.
 PRESSES = {
-    "title": ((100, "A"), (300, "UP"), (500, "DOWN")),
-    "resume": ((100, "C"), (300, "B")),
+    "title": ((100, "A"), (600, "UP"), (1200, "DOWN")),
+    # In the resume start the first move is held down across four
+    # refreshes, so it has to give four moves, one for each of them.
+    "resume": ((400, "B", 1000), (2000, "C")),
     # On USB power, the first press only wakes the front end from waiting
     # after the idle time, and the second one is a move.
     "usb": ((badger.IDLE_MS + 10000, "UP"), (badger.IDLE_MS + 20000, "DOWN")),
-    # The run saved stands on the stairs: the press on B goes down them.
-    "stairs": ((100, "B"),),
-    "death": ((100, "B"), (3000, "C"), (6000, "DOWN")),
+    # The run saved stands on the stairs: the press on C goes down them.
+    # It is held down across refreshes, which must not make C act again.
+    "stairs": ((400, "C", 1000),),
+    # In the death start the press that ends the run is held down until
+    # long after the death screen is up, which still takes a press of
+    # its own to leave.
+    "death": ((100, "C", 2400), (3000, "B"), (6000, "DOWN")),
 }
 
 # What each start of the board comes to: the presses that are moves in
@@ -397,11 +415,11 @@ PRESSES = {
 # start starts the run instead of moving.
 OUTCOMES = {
     "title": (("UP", "DOWN"), 1, 3, 1, 0),
-    "resume": (("C", "B"), 0, 3, 1, 0),
+    "resume": (("B", "B", "B", "B", "C"), 0, 6, 1, 0),
     # On USB power the badge is left alone once, a press carries the run
     # on and a move is played, and the badge is left alone again.
     "usb": (("DOWN",), 0, 2, 2, 0),
-    "stairs": (("B",), 0, 2, 1, 0),
+    "stairs": (("C",), 0, 2, 1, 0),
     "death": ((), 2, 2, 1, 1),
 }
 
@@ -418,7 +436,7 @@ def check_start(name, on_usb_power):
         monster[3] = dying.player[1]
         write_files(dying.save())
     # For the stairs start, the player is put on the stairs of a run of
-    # the seed: the press on B goes down them.
+    # the seed: the press on C goes down them.
     if name == "stairs":
         on_stairs = game.Game(SEED)
         on_stairs.player = list(on_stairs.level.exit_position)
@@ -435,8 +453,8 @@ def check_start(name, on_usb_power):
             file.write("9")
 
     moves, splashes, frames, cuts, best = OUTCOMES[name]
-    for at, button in PRESSES[name]:
-        clock.press(at, button)
+    for press in PRESSES[name]:
+        clock.press(*press)
     if name == "stairs":
         # The save is read long before the idle time, when only a save made
         # at the stairs could hold the new level.

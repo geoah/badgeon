@@ -28,10 +28,11 @@ game where you left it.
 | Button    | Action                                                                |
 |-----------|-----------------------------------------------------------------------|
 | Up / Down | Move up or down                                                       |
-| A / C     | Move left or right                                                    |
-| B         | Go down the stairs, drink a potion if you are hurt, or wait a turn    |
+| A / B     | Move left or right                                                    |
+| C         | Go down the stairs, drink a potion if you are hurt, or wait a turn    |
 
-Walk into a monster to attack it.
+Walk into a monster to attack it. Hold a move button to keep walking, one
+step per screen refresh.
 
 ## Play on the desktop
 

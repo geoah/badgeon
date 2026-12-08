@@ -371,3 +371,32 @@ def test_the_walls_and_corners_of_the_players_room_are_visible():
     played.player = [index % played.level.width, index // played.level.width]
     assert not played.is_visible(corner_x, corner_y)
     assert not played.is_visible(wall_x, player_y)
+
+
+def test_a_wall_diagonally_next_to_the_player_is_seen_behind_a_closed_corner():
+    # A room with rock at the corner of its ring, and the player on the
+    # floor cell of the room next to that corner: the two cells between
+    # are walls, so the corner is a closed one.
+    played = Game(SEED)
+    width = played.level.width
+    room_x, room_y, _, _ = next(
+        room
+        for room in played.level.rooms
+        if played.level.cells[(room[1] - 1) * width + room[0] - 1] == level.WALL
+    )
+    corner = (room_y - 1) * width + room_x - 1
+    played.player = [room_x, room_y]
+    assert played.is_visible(room_x - 1, room_y - 1)
+    played._reveal()
+    assert played.revealed[corner]
+
+    # In a corridor that turns at the player's cell, the rock across the
+    # closed corner is seen too, while the floor behind it is not. All
+    # the cells of this corridor but the two below are rock.
+    played, player_x, player_y = corridor_game()
+    assert played.is_visible(player_x - 1, player_y - 1)
+    assert played.is_visible(player_x + 1, player_y - 1)
+    assert played.level.cells[(player_y + 1) * width + player_x + 1] == level.FLOOR
+    assert not played.is_visible(player_x + 1, player_y + 1)
+    played._reveal()
+    assert not played.revealed[(player_y + 1) * width + player_x + 1]

@@ -6,9 +6,12 @@ Badgeon is licensed under the AGPLv3 (see `LICENSE`). It includes the following 
 
 `src/uc8151.py` is the UC8151 e-paper display driver by Salvatore Sanfilippo
 from <https://github.com/antirez/uc8151_micropython> (upstream commit
-`cc2a0de`), with one change: `update_greyscale` takes an optional scratch
-buffer, so that a caller with a fragmented heap can pass one it allocated
-earlier. It is distributed under the MIT license:
+`cc2a0de`), with three changes: `update_greyscale` takes an optional
+scratch buffer, so that a caller with a fragmented heap can pass one it
+allocated earlier, and the hand-written lookup tables and the demo under
+`__main__` are left out, as their source alone needed a few kilobytes of
+the heap of the badge when the driver was compiled. It is distributed
+under the MIT license:
 
     Copyright (c) 2024 Salvatore Sanfilippo.
 

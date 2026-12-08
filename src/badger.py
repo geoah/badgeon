@@ -40,11 +40,6 @@ BUTTON_UP = 15
 # off at once on battery. On USB power the pin changes nothing.
 ENABLE_3V3 = 10
 
-# The size of the display in the portrait buffer of its driver, which
-# the landscape frames of the game are turned into.
-DISPLAY_WIDTH = 128
-DISPLAY_HEIGHT = 296
-
 # How the landscape frame is turned into the portrait buffer of the
 # display driver, as (flip left to right, flip top to bottom). No flip
 # follows from the driver scanning the panel as the Pimoroni library
@@ -60,14 +55,14 @@ FLIPS = (False, False)
 # The action of each button, as (pin number, action), in the order they
 # are read. A, B and C lie in a row below the screen, A on the left and
 # C on the right, and UP and DOWN are the two buttons on the right edge
-# of the badge. So the button on the left moves left, the one on the
-# right moves right and the one between them acts. The buttons stay as
-# they are whatever FLIPS says: they are where they are on the badge,
-# and a picture turned the other way does not move them.
+# of the badge. So A and B move left and right, the way they lie, and C
+# acts. The buttons stay as they are whatever FLIPS says: they are where
+# they are on the badge, and a picture turned the other way does not
+# move them.
 BUTTONS = (
     (BUTTON_A, game.LEFT),
-    (BUTTON_B, game.ACTION),
-    (BUTTON_C, game.RIGHT),
+    (BUTTON_B, game.RIGHT),
+    (BUTTON_C, game.ACTION),
     (BUTTON_UP, game.UP),
     (BUTTON_DOWN, game.DOWN),
 )
@@ -157,17 +152,7 @@ class Display:
     size, although most of it is free.
     """
 
-    def __init__(self):
-        # The display hangs on the first SPI bus of the board, at the pins
-        # the demo of the display driver uses.
-        spi = SPI(
-            0, baudrate=12000000, phase=0, polarity=0, sck=Pin(18), mosi=Pin(19), miso=Pin(16)
-        )
-        # The panel is scanned the way the Pimoroni library scans it, with
-        # mirror_y, into whose frame the rotation turns the game's frames.
-        self.driver = uc8151.UC8151(
-            spi, cs=17, dc=20, rst=21, busy=26, speed=SPEED, no_flickering=True, mirror_y=True
-        )
+    def __init__(self, portrait):
         # One buffer serves two layouts. A splash screen is shown in
         # greyscale, with one byte per pixel in the order the driver takes
         # for its greyscale update, and the dungeon is drawn with one bit
@@ -175,8 +160,32 @@ class Display:
         # what the driver is given to send. Making the greyscale buffer
         # only for the splash screens would ask for a second block of
         # 37888 bytes, which may not be free at the end of a long run.
-        self.portrait = bytearray(DISPLAY_WIDTH * DISPLAY_HEIGHT)
+        # It is made before this module is imported, see main.py.
+        self.portrait = portrait
         self.bits = memoryview(self.portrait)[: render.WIDTH * render.HEIGHT // 8]
+        # The display hangs on the first SPI bus of the board, at the pins
+        # the demo of the display driver uses.
+        spi = SPI(
+            0, baudrate=12000000, phase=0, polarity=0, sck=Pin(18), mosi=Pin(19), miso=Pin(16)
+        )
+        # The panel is scanned the way the Pimoroni library scans it, with
+        # mirror_y, into whose frame the rotation turns the game's frames.
+        # Black pixels are driven towards black for two frames on every
+        # refresh, as without that the mode without flicker lets them
+        # fade towards grey with each move. The driver warns that this
+        # may harm the panel in the long run, which is why it is off by
+        # default; on a badge the contrast was clearly better with it.
+        self.driver = uc8151.UC8151(
+            spi,
+            cs=17,
+            dc=20,
+            rst=21,
+            busy=26,
+            speed=SPEED,
+            no_flickering=True,
+            mirror_y=True,
+            dangerous_reaffirm_black=True,
+        )
         # The text of a splash screen is drawn into a greyscale frame of
         # the whole landscape screen, the way tools/play.py draws it. The
         # frame lies over the portrait buffer, as that is the only
@@ -259,16 +268,11 @@ class Buttons:
                 reading |= 1 << number
         return reading
 
-    def action(self):
-        """Return the action of the button pressed since the last call, or None.
+    def poll(self):
+        """Read the buttons once and return the reading, or None until it has lasted DEBOUNCE_POLLS polls.
 
-        A button counts as pressed once its pin has read high for
-        DEBOUNCE_POLLS polls, and as let go once it has read low for as
-        many, so the bounce of its contacts is never taken for a press or
-        a release. A button that is held down therefore gives one action
-        and none more until it is let go: one press is one turn. Two
-        buttons pressed within the same few polls give the action of the
-        one that comes first in BUTTONS only.
+        A reading counts only once it has lasted that long, so the bounce
+        of the contacts is never taken for a press or for a release.
         """
         reading = self.read()
         if reading == self.reading:
@@ -276,7 +280,19 @@ class Buttons:
         else:
             self.reading = reading
             self.steady = 0
-        if self.steady < DEBOUNCE_POLLS:
+        return reading if self.steady >= DEBOUNCE_POLLS else None
+
+    def action(self):
+        """Return the action of the button pressed since the last call, or None.
+
+        A button that is held down gives one action and none more until
+        it is let go: one press is one turn, unless the front end asks
+        held for the button it keeps down, see there. Two buttons pressed
+        within the same few polls give the action of the one that comes
+        first in BUTTONS only.
+        """
+        reading = self.poll()
+        if reading is None:
             return None
         pressed = reading & ~self.pressed
         self.pressed = reading
@@ -284,6 +300,18 @@ class Buttons:
             if pressed & (1 << number):
                 return action
         return None
+
+    def held(self, action):
+        """Tell whether the button of an action is still held down, after one more poll.
+
+        No button is read during the refresh of the display, so this poll
+        is what shows that the button was not let go meanwhile: a reading
+        that has just changed is not steady, and does not count.
+        """
+        for number, (_, button_action) in enumerate(BUTTONS):
+            if button_action == action:
+                reading = self.poll()
+                return reading is not None and reading & (1 << number) != 0
 
 
 def write(name, text):
@@ -339,17 +367,24 @@ class Badge:
     display live as long as the board has power.
     """
 
-    def __init__(self):
+    def __init__(self, portrait):
         # Driven high first of all, or the board turns off on battery
         # before it has shown anything.
         self.power = Pin(ENABLE_3V3, Pin.OUT)
         self.power.on()
-        self.display = Display()
+        self.display = Display(portrait)
         self.buttons = Buttons()
         self.best, self.state = load()
 
-    def wait(self):
+    def wait(self, held=None):
         """Wait for a button press and return its action.
+
+        held is the action of the move just played, when the next action
+        is a move of the run: if that button is still held down, its
+        action is returned at once, so a button held down walks one step
+        per refresh of the display. Nothing else repeats, as a turn that
+        is waited for should be waited for once, and a splash screen
+        takes a press of its own: see run.
 
         When no button is pressed for IDLE_MS, the run is saved, if there
         is one, and ENABLE_3V3 is driven low. On battery the board turns
@@ -362,6 +397,8 @@ class Badge:
         that, and the run is not saved again while waiting, since it has
         not changed.
         """
+        if held is not None and self.buttons.held(held):
+            return held
         idle_since = time.ticks_ms()
         while True:
             action = self.buttons.action()
@@ -391,15 +428,22 @@ class Badge:
                 # A new seed every time: with a fixed one, every new run
                 # would be the same dungeon.
                 self.state = game.Game(random.getrandbits(30))
-            self.display.show_frame(self.state)
-            depth = self.state.depth
-            self.state.step(self.wait())
-            if self.state.status == game.PLAYING and self.state.depth != depth:
-                # The run is saved when the player reaches a new level, as
-                # well as when the badge is left alone: a reset or a pulled
-                # USB cable loses no more than one level, and the flash is
-                # written only a few times in a run.
-                save(self.state)
+            # The button of the last move, for wait to repeat while it is
+            # held down. A new run takes a press of its own first: the
+            # press on the title screen may still be held down.
+            held = None
+            while self.state.status == game.PLAYING:
+                self.display.show_frame(self.state)
+                depth = self.state.depth
+                action = self.wait(held)
+                self.state.step(action)
+                held = action if action != game.ACTION else None
+                if self.state.depth != depth:
+                    # The run is saved when the player reaches a new level, as
+                    # well as when the badge is left alone: a reset or a pulled
+                    # USB cable loses no more than one level, and the flash is
+                    # written only a few times in a run.
+                    save(self.state)
             if self.state.status != game.PLAYING:
                 self.best = max(self.best, self.state.deepest)
                 save_best(self.best)
@@ -410,6 +454,12 @@ class Badge:
                 self.state = None
 
 
-def main():
-    """Start the game on the board."""
-    Badge().run()
+def main(portrait):
+    """Start the game on the board, drawing into portrait.
+
+    portrait is the greyscale buffer of the display, made by the caller
+    before this module was imported: it is the largest block the board
+    ever asks for, and the heap is too broken up after the compiling of
+    the modules to hold it.
+    """
+    Badge(portrait).run()

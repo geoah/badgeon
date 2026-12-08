@@ -154,15 +154,18 @@ except PowerCut:
 # what runs the front end. One press on A starts a run from the title
 # screen, which is then saved when the badge is left alone. For the
 # death start, write_dying_save puts a run one blow from death on the
-# board first: the press on B waits, which ends the run, and the press
-# on C goes on from the death screen to the title screen. A death screen
+# board first: the press on C waits, which ends the run, and the press
+# on B goes on from the death screen to the title screen. A death screen
 # and a new run on the board, with the save of a game, are the most the
 # heap has to hold. The start through main file runs src/main.py itself,
 # the file the board runs, which has to drive the power pin high before
 # it imports the front end.
+START = "portrait = bytearray(128 * 296); import badger; badger.main(portrait)"
 BOOTS = {
-    "run": {"presses": "((100, 140, 12),)", "start": "import badger; badger.main()"},
-    "death": {"presses": "((100, 140, 13), (3000, 3040, 14))", "start": "import badger; badger.main()"},
+    # The starts through main() make the greyscale buffer of the display
+    # first, as main.py does, before the front end is imported.
+    "run": {"presses": "((100, 140, 12),)", "start": START},
+    "death": {"presses": "((100, 140, 13), (3000, 3040, 14))", "start": START},
     "main file": {"presses": "((100, 140, 12),)", "start": "import main"},
 }
 

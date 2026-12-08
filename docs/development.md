@@ -124,8 +124,10 @@ Some things can only be checked on the badge itself:
 3. A dungeon refresh takes about a third of a second. Check that the map is
    legible, and how much ghosting there is after about 50 moves. The speed
    is set in `src/badger.py`.
-4. A, C, Up and Down move the right way and B acts. One press gives one
-   move, and holding a button does not repeat.
+4. A, B, Up and Down move the right way and C acts. A tap gives one move,
+   and holding a move button walks one step per refresh. A button held
+   down through the title, death or victory screen does nothing: each
+   of them takes a press of its own.
 5. Left alone for two minutes on battery, the board turns off and the
    picture stays on the screen.
 6. At the next start, the same position comes back.
