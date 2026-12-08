@@ -46,15 +46,16 @@ DISPLAY_WIDTH = 128
 DISPLAY_HEIGHT = 296
 
 # How the landscape frame is turned into the portrait buffer of the
-# display driver, as (flip left to right, flip top to bottom). The
-# first value, (False, False), followed from the driver scanning the
-# panel as the Pimoroni library does, but on the badge it showed the
-# picture mirrored left to right, so the left to right flip is on. If
-# the picture comes out wrong, change this and nothing else: upside
-# down is (True, True), mirrored left to right is (True, False) and top
-# to bottom is (False, True). Only the picture is affected: the buttons
-# stay where they are on the badge.
-FLIPS = (True, False)
+# display driver, as (flip left to right, flip top to bottom). No flip
+# follows from the driver scanning the panel as the Pimoroni library
+# does, and it was checked on a badge, with the A, B and C buttons
+# below the screen. An earlier test seemed to need the left to right
+# flip, but the badge then ran an older build; (True, False) shows the
+# picture mirrored. If the picture comes out wrong, change this and
+# nothing else: upside down is (True, True), mirrored left to right is
+# (True, False) and top to bottom is (False, True). Only the picture is
+# affected: the buttons stay where they are on the badge.
+FLIPS = (False, False)
 
 # The action of each button, as (pin number, action), in the order they
 # are read. A, B and C lie in a row below the screen, A on the left and
