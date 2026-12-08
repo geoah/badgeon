@@ -4,8 +4,8 @@ A small roguelike for the [Pimoroni Badger 2040 W](https://shop.pimoroni.com/pro
 e-ink badge, written in MicroPython.
 
 > [!NOTE]
-> Work in progress: the game is playable on the desktop, and the code that
-> runs it on the badge is being written.
+> The badge code is complete, but it has had little testing on real
+> hardware yet. The refresh speed may need a change.
 
 ![Title screen](docs/title.png)
 
@@ -16,7 +16,7 @@ and hearts to grow stronger, and take the Amulet from the boss that guards
 the bottom level. Death is permanent. The game is turn-based, so the
 e-ink screen is fast enough: it uses
 [antirez's UC8151 driver](https://github.com/antirez/uc8151_micropython)
-for quick, flicker-free updates, and shows the title and ending screens in
+for quick updates that usually do not flicker, and shows the title and ending screens in
 greyscale.
 
 On battery, the badge saves the game and turns itself off after two minutes
@@ -52,7 +52,7 @@ Escape quits.
 2. Copy the game to the badge, replacing `/dev/ttyACM<N>` with the badge's
    serial port:
 
-       uvx mpremote connect /dev/ttyACM<N> cp -r src/. :
+       uvx mpremote connect /dev/ttyACM<N> cp src/*.py src/*.gs8 :
 
 3. Press RESET.
 

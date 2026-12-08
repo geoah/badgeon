@@ -11,6 +11,7 @@ check in tools/check_game_micropython.py plays a few hundred turns with it.
 """
 
 from game import ACTION, DIRECTIONS, POTION_HEALING, PLAYING
+import level
 from level import FLOOR, STAIRS
 
 # The player drinks a potion before fighting when hurt down to this share
@@ -29,7 +30,10 @@ def distances(game, start_x, start_y, avoided=()):
     result[start_y * width + start_x] = 0
     pending = [(start_x, start_y)]
     while pending:
-        x, y = pending.pop()
+        # Taking the first cell put on the list walks the cells in the
+        # order of their distance, which is what makes the distances the
+        # shortest way's; taking the last one measures a way around.
+        x, y = pending.pop(0)
         distance = result[y * width + x] + 1
         for direction_x, direction_y in DIRECTIONS:
             neighbour_x = x + direction_x
@@ -99,15 +103,21 @@ def choose_action(game):
         goals += game.potions_on_floor
     walking_distances = None
     for goal in goals:
-        distances_to_goal = distances(game, goal[0], goal[1])
+        distances_to_goal = distances(game, goal[0], goal[1], avoided_cells(game))
         if distances_to_goal[player_y * width + player_x] >= 0:
             walking_distances = distances_to_goal
             break
     if walking_distances is None:
         goal = game.level.exit_position
+        # The Amulet cannot be taken while the boss lives, so the boss
+        # is the way to it: the player walks up to it and fights.
+        if game.level.has_amulet and game.boss_alive():
+            for monster in game.monsters:
+                if monster[0] == game.boss:
+                    goal = (monster[2], monster[3])
         walking_distances = distances(game, goal[0], goal[1], avoided_cells(game))
         if walking_distances[player_y * width + player_x] < 0:
-            # With every way to the exit passing next to a monster, the
+            # With every way to the goal passing next to a monster, the
             # player walks that way after all rather than give up.
             walking_distances = distances(game, goal[0], goal[1])
     return direction_towards(game, walking_distances)

@@ -47,7 +47,9 @@ import render
 
 SCALE = 3
 SAVE_NAME = "save.json"
-BEST_NAME = "best"
+BEST_NAME = "best.txt"
+# What is added to the name of a file while it is being written.
+TEMPORARY_ENDING = ".tmp"
 GAME_NAME = "Badgeon"
 TITLE = "title"
 DEATH = "death"
@@ -83,8 +85,20 @@ def read_best() -> int:
     return int(path.read_text()) if path.exists() else 0
 
 
+def write_text(path: pathlib.Path, text: str) -> None:
+    """Write text to the file in two steps: the temporary file first, then a rename over the real file.
+
+    The rename is the only step that changes the real file, and it cannot
+    be left half done, so a crash or a power cut while writing leaves the
+    old file instead of half of the new one.
+    """
+    temporary = path.with_name(path.name + TEMPORARY_ENDING)
+    temporary.write_text(text)
+    os.replace(temporary, path)
+
+
 def write_best(depth: int) -> None:
-    (data_directory() / BEST_NAME).write_text(f"{depth}\n")
+    write_text(data_directory() / BEST_NAME, f"{depth}\n")
 
 
 def read_save() -> game.Game | None:
@@ -93,7 +107,7 @@ def read_save() -> game.Game | None:
 
 
 def write_save(state: game.Game) -> None:
-    (data_directory() / SAVE_NAME).write_text(state.save())
+    write_text(data_directory() / SAVE_NAME, state.save())
 
 
 def forget_save() -> None:
@@ -161,18 +175,16 @@ def key_action(key: int) -> int | None:
 def waiting_for_a_key() -> bool:
     """Return True for the first key pressed while a splash screen is up, False to quit.
 
-    Any key goes on from a splash screen, as the title says.
+    Any key goes on from a splash screen, as the title says. This waits
+    for an event instead of asking for events over and over, so that it
+    takes no processor time while nothing happens.
     """
     while True:
-        for event in pygame.event.get():
-            if (
-                event.type == pygame.QUIT
-                or event.type == pygame.KEYDOWN
-                and event.key == pygame.K_ESCAPE
-            ):
-                return False
-            if event.type == pygame.KEYDOWN:
-                return True
+        event = pygame.event.wait()
+        if event.type == pygame.QUIT:
+            return False
+        if event.type == pygame.KEYDOWN:
+            return event.key != pygame.K_ESCAPE
 
 
 def new_game(seed: int | None) -> game.Game:
@@ -192,29 +204,39 @@ def play(window: pygame.Surface, state: game.Game) -> str | None:
 
     Returns "title" after the death or victory screen has been shown
     and a key pressed, "new game" when the player gives the run up, and
-    None to quit. The run is saved after every turn, as the badge saves
-    it when it is left idle.
+    None to quit. The run is shown and saved when it changes: when it
+    starts and after every turn, as the badge saves it when it is left
+    idle. Between turns this waits for an event instead of asking for
+    events over and over, so that it takes no processor time while the
+    player thinks.
     """
+    show(window, dungeon_surface(state))
+    write_save(state)
     while True:
-        show(window, dungeon_surface(state))
-        write_save(state)
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                return None
-            if event.type != pygame.KEYDOWN:
-                continue
-            if event.key == pygame.K_ESCAPE:
-                return None
-            if event.key == pygame.K_n:
-                return "new game"
-            action = key_action(event.key)
-            if action is not None:
-                state.step(action)
-                if state.status != game.PLAYING:
-                    end_of_run(state)
-                    screen = VICTORY if state.status == game.WON else DEATH
-                    show(window, splash_surface(screen, state.deepest, read_best()))
-                    return "title" if waiting_for_a_key() else None
+        event = pygame.event.wait()
+        if event.type == pygame.QUIT:
+            return None
+        if event.type != pygame.KEYDOWN:
+            continue
+        if event.key == pygame.K_ESCAPE:
+            return None
+        if event.key == pygame.K_n:
+            return "new game"
+        action = key_action(event.key)
+        if action is None:
+            continue
+        # The turn is played, shown and saved before the next event is
+        # looked at, so a quit that comes with the key of a move never
+        # loses the move.
+        state.step(action)
+        if state.status == game.PLAYING:
+            show(window, dungeon_surface(state))
+            write_save(state)
+            continue
+        end_of_run(state)
+        screen = VICTORY if state.status == game.WON else DEATH
+        show(window, splash_surface(screen, state.deepest, read_best()))
+        return "title" if waiting_for_a_key() else None
 
 
 def main() -> None:

@@ -43,6 +43,14 @@ window of `tools/play.py` only shows the badge's pixels if this passes:
 
     uv run tools/check_render_micropython.py micropython/ports/unix/build-standard/micropython
 
+The badge front end gets it from `tools/check_badger_micropython.py`. It
+runs `src/main.py` in the unix build on a fake board: fake pins, a fake
+clock and a fake display bus under the real driver. It plays scenarios
+(first start, resume, USB power, taking the stairs, death) and checks the
+screens shown, the power pin and the saved files:
+
+    uv run tools/check_badger_micropython.py micropython/ports/unix/build-standard/micropython
+
 `tools/play.py` opens a desktop window (pygame) that shows the game
 scaled up three times, drawn by the same `src/render.py` as the badge
 uses. Arrow keys move, space or enter is the action, `N` starts a new
@@ -87,11 +95,14 @@ sure it is the badge before copying anything to it:
     uvx mpremote connect /dev/ttyACM<N> ls             # list files on the board
     uvx mpremote connect /dev/ttyACM<N> cp src/level.py :   # copy one file to the board's root
 
-Once the Badger front end exists, `src/main.py` is the file the board runs
-at boot, so it is the one to copy last:
+The game needs these files in the board's root: `badger.py`, `game.py`,
+`level.py`, `render.py`, `tiles.py`, `uc8151.py`, `title.gs8`, `death.gs8`
+and `victory.gs8`, and `main.py`, which the board runs at boot. Copying all
+of the `.py` and `.gs8` files in `src/` puts them there (not `cp -r`, which would also copy the desktop's `__pycache__`):
 
-    uvx mpremote connect /dev/ttyACM<N> cp src/main.py :    # main.py runs at boot
-    uvx mpremote connect /dev/ttyACM<N> rm :main.py         # remove a file
+    uvx mpremote connect /dev/ttyACM<N> cp src/*.py src/*.gs8 :
+    uvx mpremote connect /dev/ttyACM<N> rm :save.json       # drop the run in progress
+    uvx mpremote connect /dev/ttyACM<N> rm :best.txt        # drop the best depth
     uvx mpremote connect /dev/ttyACM<N> run src/main.py     # run a file without copying it
 
 Copying `main.py` does not run it. To start it, either press the badge's
@@ -102,6 +113,29 @@ again after it comes back:
 
 Do not use `soft-reset` for this. A soft reset that `mpremote` performs
 skips `main.py` and only drops the board to the prompt.
+
+## Testing on the hardware
+
+Some things can only be checked on the badge itself:
+
+1. On battery, the board stays on past boot.
+2. The title picture and text stand upright, with the sidebar on the
+   right. If they do not, change `FLIPS` in `src/badger.py`.
+3. A dungeon refresh takes about a third of a second. Check that the map is
+   legible, and how much ghosting there is after about 50 moves. The speed
+   is set in `src/badger.py`.
+4. A, C, Up and Down move the right way and B acts. One press gives one
+   move, and holding a button does not repeat.
+5. Left alone for two minutes on battery, the board turns off and the
+   picture stays on the screen.
+6. At the next start, the same position comes back.
+7. On USB, the badge stays on after two minutes, and a press continues the
+   run.
+8. Dying shows the death screen, and a press goes back to the title with
+   the best depth kept.
+
+If the board stops at boot because `save.json` or `best.txt` is damaged,
+delete that file with the `rm` commands above.
 
 ## Restoring Badger OS
 

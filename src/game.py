@@ -36,12 +36,12 @@ ORC = 3
 DRAGON = 4
 LICH = 5
 MONSTERS = (
-    ("rat", "Nibs", 3, 1, 2, 1, 3),
-    ("goblin", "Snot", 5, 1, 2, 2, 5),
-    ("skeleton", "Skin", 6, 1, 3, 3, 7),
-    ("orc", "Gronk", 8, 2, 3, 6, 8),
-    ("dragon", "Spicy", 16, 2, 5, LAST_DEPTH, LAST_DEPTH),
-    ("lich", "Deado", 14, 2, 5, LAST_DEPTH, LAST_DEPTH),
+    ("rat", "Nibs", 4, 1, 3, 1, 3),
+    ("goblin", "Snot", 7, 1, 3, 2, 5),
+    ("skeleton", "Skin", 9, 2, 3, 3, 7),
+    ("orc", "Gronk", 11, 2, 5, 5, 8),
+    ("dragon", "Spicy", 18, 3, 5, LAST_DEPTH, LAST_DEPTH),
+    ("lich", "Deado", 16, 3, 5, LAST_DEPTH, LAST_DEPTH),
 )
 BOSSES = (DRAGON, LICH)
 WANDERING_KINDS = (RAT, GOBLIN, SKELETON, ORC)
@@ -223,9 +223,12 @@ class Game:
             # the potion would never be picked up.
             x, y = self.level.free_cells(1, self.potions_on_floor)[0]
             self.powerup = [x, y, self.random.below(len(POWERUPS))]
-        self._place_monsters(BASE_MONSTERS + self.depth // DEPTHS_PER_MONSTER)
         if self.depth == LAST_DEPTH:
+            # The boss gets its cell first, as it must stand next to the
+            # Amulet: with the other monsters placed before it, they could
+            # fill every cell around the Amulet and leave none for it.
             self._place_boss()
+        self._place_monsters(BASE_MONSTERS + self.depth // DEPTHS_PER_MONSTER)
         self._reveal()
 
     def _place_monsters(self, wanted):
@@ -235,7 +238,8 @@ class Game:
         # ones left over then go anywhere, the start room included.
         start_room = self._room_of(self.player[0], self.player[1])
         spare = []
-        for x, y in self.level.free_cells(wanted):
+        taken = [monster[2:4] for monster in self.monsters]
+        for x, y in self.level.free_cells(wanted, taken):
             if self._room_of(x, y) == start_room:
                 spare.append((x, y))
             else:
@@ -252,6 +256,13 @@ class Game:
             if max(abs(x - amulet_x), abs(y - amulet_y)) == 1:
                 self.monsters.append(self._new_monster(x, y, self.boss))
                 return
+
+    def boss_alive(self):
+        """Tell whether the boss is still on the level."""
+        for monster in self.monsters:
+            if monster[0] == self.boss:
+                return True
+        return False
 
     def _room_of(self, x, y):
         return self.level.room_index[y * self.level.width + x]
@@ -283,6 +294,10 @@ class Game:
         """
         if self.status != PLAYING:
             return
+        # The note belongs to this action alone. Left standing, it would
+        # be joined to the attacks of a later turn, and a loaded game,
+        # whose note is always fresh, would show another message there.
+        self._turn_note = None
         if action == ACTION:
             self._act()
         elif 0 <= action < len(DIRECTIONS):
@@ -301,10 +316,18 @@ class Game:
             return
         if self.level.cells[y * self.level.width + x] == level.WALL:
             return
-
         self.player[0] = x
         self.player[1] = y
         if self.level.has_amulet and self.level.exit_position == (x, y):
+            if self.boss_alive():
+                # The player may stand on the Amulet but not take it
+                # while the boss lives. The turn passes all the same:
+                # the boss can stand in a dead end off the Amulet's
+                # cell, which is then the only cell to fight it from.
+                self.message = MONSTERS[self.boss][1] + " guards"
+                self._reveal()
+                self._end_turn()
+                return
             self.status = WON
             self.message = "you win"
             return
@@ -353,6 +376,14 @@ class Game:
         dealt = str(damage)
         if monster[1] <= 0:
             self.monsters.remove(monster)
+            # The player may be standing on the Amulet, held off it by
+            # the boss until this blow: with the boss dead the Amulet is
+            # taken at once, rather than after stepping off and on again.
+            if self.level.has_amulet and tuple(self.player) == self.level.exit_position:
+                if not self.boss_alive():
+                    self.status = WON
+                    self.message = "you win"
+                    return
             self._note(name + " dies")
         else:
             self._note("hit " + name + " " + dealt, name + " " + dealt)
@@ -368,6 +399,10 @@ class Game:
         self.message = full
 
     def _end_turn(self):
+        # A run that has just been won is over: the monsters do not get
+        # a last blow that could turn the win into a death.
+        if self.status != PLAYING:
+            return
         self.turns += 1
         self._hit_total = 0
         self._hit_count = 0
@@ -377,7 +412,7 @@ class Game:
             # A monster sees the player when the player could see it,
             # which is when they share a room or stand next to each other.
             if self.is_visible(x, y):
-                if max(abs(player_x - x), abs(player_y - y)) == 1:
+                if abs(player_x - x) + abs(player_y - y) == 1:
                     self._monster_attacks(monster)
                     if self.status == LOST:
                         return
@@ -474,15 +509,26 @@ class Game:
         """Tell whether the player sees a cell right now.
 
         The cells next to the player are visible, and so is every cell of
-        the room the player stands in. As in Rogue, a monster is only
-        ever drawn on a visible cell, since a corridor's walls hide the
-        rooms beyond them.
+        the room the player stands in. A cell diagonally next to the
+        player is visible only when one of the two cells between is open,
+        as the player could not walk the other way around a closed
+        corner. As in Rogue, a monster is only ever drawn on a visible
+        cell, since a corridor's walls hide the rooms beyond them.
         """
         player_x, player_y = self.player
         if max(abs(x - player_x), abs(y - player_y)) <= 1:
-            return True
+            # A cell next to the player's corner is only seen through an
+            # open side: with rock on both sides between them, the corner
+            # is a closed corner and hides the cell behind it, as it does
+            # not let the player walk that way.
+            if (x - player_x) * (y - player_y) == 0:
+                return True
+            return self._walkable(x, player_y) or self._walkable(player_x, y)
         room = self._room_of(player_x, player_y)
         return room != NO_ROOM and self._room_of(x, y) == room
+
+    def _walkable(self, x, y):
+        return self.level.cells[y * self.level.width + x] != level.WALL
 
     def tile_name(self, x, y):
         """Return the name of the tile to draw on a cell, or None.
@@ -520,7 +566,9 @@ class Game:
         width = self.level.width
         for y in range(max(0, player_y - 1), player_y + 2):
             for x in range(max(0, player_x - 1), player_x + 2):
-                self.revealed[y * width + x] = 1
+                # Cells behind a closed corner stay unseen, as in is_visible.
+                if (x - player_x) * (y - player_y) == 0 or self.is_visible(x, y):
+                    self.revealed[y * width + x] = 1
         room_number = self._room_of(player_x, player_y)
         if room_number == NO_ROOM:
             return
@@ -535,14 +583,14 @@ class Game:
 
         The first four lines are the player's state and the rest carry
         the message of the last turn, so every front end shows the same
-        text without any of them knowing the rules. The potion count is
-        written without a space, as "potion 2" would be a character too
-        wide.
+        text without any of them knowing the rules. The potions are
+        shortened to "pots", as "potion" leaves no room for a count of
+        two digits within the line.
         """
         lines = [
             "hp%d/%d" % (self.hp, self.max_hit_points),
             "depth %d" % self.depth,
-            "potion%d" % self.potions,
+            "pots %d" % self.potions,
             "a%d d%d" % (self.attack, self.defence),
         ]
         lines += wrap(self.message, SIDEBAR_WIDTH, SIDEBAR_LINES - STATISTICS_LINES)

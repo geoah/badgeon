@@ -4,7 +4,7 @@ import bot
 import game
 import level
 import tiles
-from game import ACTION, DOWN, HEART, LOST, SHIELD, SWORD, UP, Game
+from game import ACTION, DOWN, HEART, LOST, RIGHT, SHIELD, SWORD, UP, Game
 
 SEED = 11
 
@@ -25,10 +25,31 @@ def test_save_and_load_give_the_identical_game():
     # The random state is part of the save, so the same actions after a
     # load must lead to the same game as without one, fights included.
     for turn in range(60):
+        if original.status != game.PLAYING:
+            break
         action = bot.choose_action(original)
         original.step(action)
         loaded.step(action)
         assert loaded.save() == original.save()
+        assert loaded.message == original.message
+
+
+def test_a_pickup_does_not_change_the_message_of_a_later_turn():
+    played = Game(SEED)
+    player_x, player_y = played.player
+    played.monsters = []
+    played.powerup = [player_x, player_y + 1, HEART]
+    played.step(DOWN)
+    assert played.message == "found heart"
+    loaded = Game.load(played.save())
+
+    # The hit comes in the turn after the pickup, so it must not be
+    # joined to the pickup, whether or not the game was loaded in between.
+    for run in (played, loaded):
+        run.monsters = [[game.GOBLIN, 5, player_x + 1, player_y + 1]]
+        run.step(ACTION)
+    assert loaded.message == played.message
+    assert played.message in ("Snot hits 1", "Snot hits 2", "Snot hits 3")
 
 
 def test_sidebar_lines_fit_the_badge_screen():
@@ -37,6 +58,11 @@ def test_sidebar_lines_fit_the_badge_screen():
         for line in played.sidebar():
             assert len(line) <= game.SIDEBAR_WIDTH
         assert len(played.sidebar()) == game.SIDEBAR_LINES
+        # Two digits must fit beside the word, as a long run holds many.
+        played.potions = 12
+        assert played.sidebar()[2] == "pots 12"
+        for line in played.sidebar():
+            assert len(line) <= game.SIDEBAR_WIDTH
         # Every tile the game names must have a picture to draw.
         for index in range(len(played.revealed)):
             name = played.tile_name(index % played.level.width, index // played.level.width)
@@ -83,7 +109,9 @@ def test_one_powerup_on_every_level_but_the_last():
         # Each level is counted on the turn the player arrives on it,
         # before the scripted player, which goes for the powerup first,
         # has had a chance to pick it up.
-        while played.status == game.PLAYING:
+        for turn in range(3000):
+            if played.status != game.PLAYING:
+                break
             if played.depth not in powerups_by_depth:
                 powerups_by_depth[played.depth] = len(played.powerup)
             play(played, 1)
@@ -134,8 +162,8 @@ def test_a_monster_next_to_the_player_attacks_it():
     played.monsters = [[game.RAT, 3, played.player[0], played.player[1] + 1]]
     played.step(ACTION)
     # A rat deals one or two, so the hit points only tell that it hit once.
-    assert played.hp in (game.START_HIT_POINTS - 1, game.START_HIT_POINTS - 2)
-    assert played.message == "Nibs hits 1" or played.message == "Nibs hits 2"
+    assert played.hp in (game.START_HIT_POINTS - 1, game.START_HIT_POINTS - 2, game.START_HIT_POINTS - 3)
+    assert played.message in ("Nibs hits 1", "Nibs hits 2", "Nibs hits 3")
     assert len(game.wrap(played.message, 7, 6)) <= 2
 
 
@@ -155,15 +183,130 @@ def test_a_pickup_is_not_erased_by_an_attack_in_the_same_turn():
     played = Game(SEED)
     player_x, player_y = played.player
     played.powerup = [player_x, player_y + 1, SWORD]
-    played.monsters = [[game.GOBLIN, 5, player_x + 1, player_y]]
+    # Next to the cell the player moves to, not diagonally behind a corner.
+    played.monsters = [[game.GOBLIN, 5, player_x + 1, player_y + 1]]
     played.step(DOWN)
     assert played.attack == game.START_ATTACK + 1
     # The damage taken is written as a negative number, never as the
     # monster's name beside a number, which could be the player's own hit.
-    assert played.message == "sword -1" or played.message == "sword -2"
+    assert played.message in ("sword -1", "sword -2", "sword -3")
     assert len(game.wrap(played.message, 7, 6)) <= 2
 
 
 def test_the_bot_can_win_a_run():
     outcomes = [bot.play(Game(seed), 8000).status for seed in range(10)]
     assert game.WON in outcomes
+
+
+def corridor_game():
+    """Return a game whose player stands in a corridor, and the cell's x and y."""
+    played = Game(SEED)
+    width = played.level.width
+    for index in range(len(played.level.cells)):
+        played.level.cells[index] = level.WALL
+        played.level.room_index[index] = level.NO_ROOM
+    played.level.cells[12 * width + 20] = level.FLOOR
+    played.level.cells[12 * width + 21] = level.WALL
+    played.level.cells[13 * width + 20] = level.WALL
+    played.level.cells[13 * width + 21] = level.FLOOR
+    played.player = [20, 12]
+    played.monsters = [[game.RAT, 3, 21, 13]]
+    played.potions_on_floor = []
+    played.powerup = []
+    return played, 20, 12
+
+
+def test_nothing_is_seen_or_attacked_across_a_closed_corner():
+    played, player_x, player_y = corridor_game()
+    # The rat is diagonally next to the player, with rock on both cells
+    # between them: the corner is closed.
+    assert not played.is_visible(player_x + 1, player_y + 1)
+    played.step(ACTION)
+    assert played.hp == game.START_HIT_POINTS
+
+    # Opening one side of the corner opens the view through it, and the
+    # rat then closes in instead of hitting from around the corner.
+    played.level.cells[(player_y + 1) * played.level.width + player_x] = level.FLOOR
+    assert played.is_visible(player_x + 1, player_y + 1)
+    played.step(ACTION)
+    assert played.hp == game.START_HIT_POINTS
+
+
+def test_the_boss_guards_the_amulet():
+    for seed in range(100):
+        played = Game(seed)
+        played.depth = game.LAST_DEPTH
+        played.level_seed = seed + 1
+        played._enter_level()
+        amulet_x, amulet_y = played.level.exit_position
+        bosses = [monster for monster in played.monsters if monster[0] == played.boss]
+        # The boss stands next to the Amulet, alone on its cell, and
+        # every level has exactly one, so the Amulet is always won by
+        # fighting, never by walking.
+        assert len(bosses) == 1
+        boss = bosses[0]
+        assert max(abs(boss[2] - amulet_x), abs(boss[3] - amulet_y)) == 1
+        assert sum(1 for m in played.monsters if m[2] == boss[2] and m[3] == boss[3]) == 1
+        assert played.level.cells[boss[3] * played.level.width + boss[2]] == level.FLOOR
+
+    played, player_x, player_y = corridor_game()
+    played.level.has_amulet = True
+    played.level.exit_position = (player_x, player_y + 1)
+    played.boss = game.DRAGON
+    played.monsters = [[game.DRAGON, 16, player_x + 5, player_y]]
+    played.level.cells[(player_y + 1) * played.level.width + player_x] = level.FLOOR
+    played.step(DOWN)
+    assert played.status == game.PLAYING
+    # The player may stand on the Amulet, and the turn passes, as the
+    # boss may be in a dead end that only the Amulet's cell leads to.
+    assert played.player == [player_x, player_y + 1]
+    assert played.message == "Spicy guards"
+    assert len(game.wrap(played.message, 7, 6)) <= 2
+
+    # With the boss gone, the player has to leave the Amulet's cell and
+    # step on it again, as standing there was worth nothing while the
+    # boss lived.
+    played.monsters = []
+    played.level.cells[(player_y - 1) * played.level.width + player_x] = level.FLOOR
+    played.step(UP)
+    played.step(DOWN)
+    assert played.status == game.WON
+
+    # Killing the boss from the Amulet's own cell takes the Amulet.
+    played.status = game.PLAYING
+    played.monsters = [[game.DRAGON, 1, player_x + 1, player_y + 1]]
+    played.level.cells[(player_y + 1) * played.level.width + player_x + 1] = level.FLOOR
+    played.step(RIGHT)
+    assert played.monsters == []
+    assert played.status == game.WON
+
+
+def test_a_win_cannot_be_undone_by_a_monsters_last_blow():
+    played, player_x, player_y = corridor_game()
+    played.level.has_amulet = True
+    played.level.exit_position = (player_x, player_y + 1)
+    played.boss = game.DRAGON
+    played.hp = 1
+    played.player = [player_x, player_y + 1]
+    played.level.cells[(player_y + 1) * played.level.width + player_x + 1] = level.FLOOR
+    played.level.cells[(player_y + 2) * played.level.width + player_x] = level.FLOOR
+    # The boss dies of one blow and an orc stands next to the player.
+    played.monsters = [[game.DRAGON, 1, player_x + 1, player_y + 1], [game.ORC, 11, player_x, player_y + 2]]
+    played.step(RIGHT)
+    assert played.status == game.WON
+    assert played.hp == 1
+
+
+def test_the_boss_gets_a_cell_even_when_the_level_is_crowded():
+    base_monsters = game.BASE_MONSTERS
+    game.BASE_MONSTERS = 60
+    for seed in range(30):
+        played = Game(seed)
+        played.depth = game.LAST_DEPTH
+        played.level_seed = seed + 1
+        played._enter_level()
+        boss = [monster for monster in played.monsters if monster[0] == played.boss]
+        assert len(boss) == 1
+        amulet_x, amulet_y = played.level.exit_position
+        assert max(abs(boss[0][2] - amulet_x), abs(boss[0][3] - amulet_y)) == 1
+    game.BASE_MONSTERS = base_monsters
