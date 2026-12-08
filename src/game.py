@@ -508,12 +508,16 @@ class Game:
     def is_visible(self, x, y):
         """Tell whether the player sees a cell right now.
 
-        The cells next to the player are visible, and so is every cell of
-        the room the player stands in. A cell diagonally next to the
-        player is visible only when one of the two cells between is open,
-        as the player could not walk the other way around a closed
-        corner. As in Rogue, a monster is only ever drawn on a visible
-        cell, since a corridor's walls hide the rooms beyond them.
+        The cells next to the player are visible, and so is the room the
+        player stands in, with the ring of cells around its floor: its
+        walls, their corners and the doorways. Without the ring the walls
+        would only ever be drawn as remembered, in the lighter shade, and
+        the corners never visible at all, as the rule for closed corners
+        below hides them. A cell diagonally next to the player is visible
+        only when one of the two cells between is open, as the player
+        could not walk the other way around a closed corner. As in Rogue,
+        a monster is only ever drawn on a visible cell, since a corridor's
+        walls hide the rooms beyond them.
         """
         player_x, player_y = self.player
         if max(abs(x - player_x), abs(y - player_y)) <= 1:
@@ -524,11 +528,29 @@ class Game:
             if (x - player_x) * (y - player_y) == 0:
                 return True
             return self._walkable(x, player_y) or self._walkable(player_x, y)
-        room = self._room_of(player_x, player_y)
-        return room != NO_ROOM and self._room_of(x, y) == room
+        bounds = self._room_with_walls()
+        if bounds is None:
+            return False
+        first_x, first_y, last_x, last_y = bounds
+        return first_x <= x <= last_x and first_y <= y <= last_y
 
     def _walkable(self, x, y):
         return self.level.cells[y * self.level.width + x] != level.WALL
+
+    def _room_with_walls(self):
+        """Return the cells of the room the player stands in with the ring of cells around it, or None in a corridor.
+
+        The cells are given as the least and the greatest x and y of the
+        rectangle. The ring is part of the room for seeing and for
+        revealing, so that the room is drawn with its outline. Rooms are
+        placed with a cell of rock to spare on every side, so the larger
+        rectangle always lies within the level.
+        """
+        room_number = self._room_of(self.player[0], self.player[1])
+        if room_number == NO_ROOM:
+            return None
+        room_x, room_y, room_width, room_height = self.level.rooms[room_number]
+        return room_x - 1, room_y - 1, room_x + room_width, room_y + room_height
 
     def tile_name(self, x, y):
         """Return the name of the tile to draw on a cell, or None.
@@ -570,17 +592,13 @@ class Game:
                 # unseen, as in is_visible.
                 if (x - player_x) * (y - player_y) == 0 or self.is_visible(x, y):
                     self.revealed[y * width + x] = 1
-        room_number = self._room_of(player_x, player_y)
-        if room_number == NO_ROOM:
+        bounds = self._room_with_walls()
+        if bounds is None:
             return
-        # The ring of rock around the floor is revealed with the room, so
-        # that a front end draws the room with its outline. Rooms are
-        # placed with a cell of rock to spare on every side, so the
-        # larger rectangle always lies within the level.
-        room_x, room_y, room_width, room_height = self.level.rooms[room_number]
-        for y in range(room_y - 1, room_y + room_height + 1):
+        first_x, first_y, last_x, last_y = bounds
+        for y in range(first_y, last_y + 1):
             row = y * width
-            for x in range(room_x - 1, room_x + room_width + 1):
+            for x in range(first_x, last_x + 1):
                 self.revealed[row + x] = 1
 
     def sidebar(self):

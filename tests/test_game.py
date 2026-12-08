@@ -341,3 +341,33 @@ def test_entering_a_room_reveals_it_with_its_walls():
         for y in range(room_y - 1, room_y + room_height + 1):
             for x in range(room_x - 1, room_x + room_width + 1):
                 assert played.revealed[y * played.level.width + x], (x, y)
+
+
+def test_the_walls_and_corners_of_the_players_room_are_visible():
+    played = Game(SEED)
+    player_x, player_y = played.player
+    room_number = played.level.room_index[player_y * played.level.width + player_x]
+    assert room_number != level.NO_ROOM
+    room_x, room_y, room_width, room_height = played.level.rooms[room_number]
+    # The far corner of the ring around the room: too far from the player
+    # for the rule on the cells next to them, and never a floor cell of
+    # the room, so before the ring was seen it was out of sight.
+    corner_x, corner_y = room_x + room_width, room_y + room_height
+    assert max(abs(corner_x - player_x), abs(corner_y - player_y)) > 1
+    assert played.level.room_index[corner_y * played.level.width + corner_x] != room_number
+    assert played.is_visible(corner_x, corner_y)
+    assert played.is_visible(room_x - 1, room_y - 1)
+    # A cell of rock on the far side of the room is seen like the corner.
+    wall_x = room_x + room_width
+    assert played.level.cells[player_y * played.level.width + wall_x] == level.WALL
+    assert played.is_visible(wall_x, player_y)
+    # The same cells are out of sight from a corridor.
+    index = next(
+        index
+        for index in range(len(played.level.cells))
+        if played.level.room_index[index] == level.NO_ROOM
+        and played.level.cells[index] != level.WALL
+    )
+    played.player = [index % played.level.width, index // played.level.width]
+    assert not played.is_visible(corner_x, corner_y)
+    assert not played.is_visible(wall_x, player_y)

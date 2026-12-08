@@ -329,8 +329,6 @@ def start_board(on_usb_power):
     gc.collect()
     if log[0] != "on 0":
         raise SystemExit("the power pin is not driven high first of all: %s" % log[0])
-    if log[1] != "frame 0":
-        raise SystemExit("the panel is not cleared to white first of all: %s" % log[1])
     check_panel_settings()
     for entry in log:
         print(entry)
@@ -395,17 +393,16 @@ PRESSES = {
 # What each start of the board comes to: the presses that are moves in
 # the dungeon, the splash screens and the dungeon frames shown, the
 # times the power pin is driven low, and the best depth at the end. The
-# dungeon frames count the one shown when the board starts, which clears
-# the panel to white. The moves are named by their buttons, and the first
-# press of the title start starts the run instead of moving.
+# moves are named by their buttons, and the first press of the title
+# start starts the run instead of moving.
 OUTCOMES = {
-    "title": (("UP", "DOWN"), 1, 4, 1, 0),
-    "resume": (("C", "B"), 0, 4, 1, 0),
+    "title": (("UP", "DOWN"), 1, 3, 1, 0),
+    "resume": (("C", "B"), 0, 3, 1, 0),
     # On USB power the badge is left alone once, a press carries the run
     # on and a move is played, and the badge is left alone again.
-    "usb": (("DOWN",), 0, 3, 2, 0),
-    "stairs": (("B",), 0, 3, 1, 0),
-    "death": ((), 2, 3, 1, 1),
+    "usb": (("DOWN",), 0, 2, 2, 0),
+    "stairs": (("B",), 0, 2, 1, 0),
+    "death": ((), 2, 2, 1, 1),
 }
 
 

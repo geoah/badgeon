@@ -196,14 +196,6 @@ class Display:
         self.landscape = framebuf.FrameBuffer(
             self.frame, render.WIDTH, render.HEIGHT, framebuf.MONO_HLSB
         )
-        # The panel is cleared once here, while the portrait buffer still
-        # holds zeros, which the display shows as white. This is the
-        # driver's first refresh, a full one, and it ends only once the
-        # panel has been refreshed. It shows that this code has started:
-        # a panel left showing its old picture means the board stopped
-        # before this point, and one that stays white afterwards a
-        # failure after it.
-        self.driver.update(fb=self.bits)
 
     def show_frame(self, state):
         """Draw the state of the game and refresh the display with it.
